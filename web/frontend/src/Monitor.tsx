@@ -107,7 +107,7 @@ export function MonitorResult({ data, onOpen, onClose }: {
       </div>
 
       <p className="muted small">
-        {t('Nivel del embalse: donde existe, el volumen embalsado oficial del Boletín Hidrológico Semanal (MITECO, embalses de más de 5 hm³, dato semanal); en el resto, la superficie de agua vista por el satélite frente a su lámina habitual (JRC Global Surface Water), con la flecha de los {n} días anteriores. El aviso ⚠ marca los embalses con señal alta de algas y nivel por debajo del 60 %, donde la concentración de nutrientes y el calentamiento agravan el episodio.', { n: data.days })}
+        {t('Nivel del embalse: donde existe, el volumen embalsado oficial del Boletín Hidrológico Semanal (MITECO, embalses de más de 5 hm³, dato semanal); en el resto, qué parte de la superficie máxima histórica del embalse (JRC Global Surface Water, 1984–2021) tiene agua en la última imagen despejada, con la flecha de los {n} días anteriores. Es superficie, no volumen: orientativo. El aviso ⚠ marca los embalses con señal alta de algas y nivel por debajo del 60 %, donde la concentración de nutrientes y el calentamiento agravan el episodio.', { n: data.days })}
       </p>
       <p className="muted small">
         {t('Las flechas comparan con el periodo anterior de la misma duración: en el NDCI, ↑ en rojo significa que la señal va a más; en el nivel, ↓ en rojo significa que el embalse sigue bajando.')}
@@ -133,7 +133,7 @@ function Arrow({ v, thr, up, fmtv }: { v: number | null; thr: number; up?: 'bad'
   )
 }
 
-/** Barra de lámina de agua respecto a la habitual, con su tendencia. */
+/** Barra de nivel: volumen oficial o superficie con agua frente a la máxima, con su tendencia. */
 function Fill({ row }: { row: MonitorRow }) {
   const pct = row.nivel_pct
   if (pct === null) return <small className="mon-fill-na">{t('nivel sin estimar')}</small>
@@ -141,14 +141,14 @@ function Fill({ row }: { row: MonitorRow }) {
   const o = row.oficial
   const label = o
     ? `${fmt(pct, 0)}% ${t('de su capacidad')} · ${fmt(o.hm3, 0)}/${fmt(o.cap_hm3, 0)} hm³`
-    : `${fmt(pct, 0)}% ${t('de su lámina habitual')}`
+    : `${fmt(pct, 0)}% ${t('de su superficie máxima')}`
   return (
     <span className="mon-fill" title={o
       ? `${t('Volumen embalsado oficial · Boletín Hidrológico Semanal (MITECO)')} · ${o.fecha}`
-      : t('Superficie de agua frente a la lámina habitual (JRC, agua presente más de la mitad del tiempo)')}>
+      : t('Superficie con agua en la última imagen despejada frente a la superficie máxima del embalse (JRC, 1984–2021). Es superficie, no volumen.')}>
       <span className="mon-fill-track"><i style={{ width: `${Math.min(100, pct)}%`, background: col }} /></span>
       <small style={{ color: col }}>
-        {label} <Arrow v={row.nivel_trend} thr={o ? 2 : 8} up="good" fmtv={v => (o ? `${fmt(v, 0)} pts` : `${fmt(v, 0)}%`)} />
+        {label} <Arrow v={row.nivel_trend} thr={o ? 2 : 5} up="good" fmtv={v => `${fmt(v, 0)} pts`} />
         {' '}<span className="mon-src">{o ? t('oficial') : t('satélite')}</span>
       </small>
     </span>
