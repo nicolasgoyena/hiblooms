@@ -1207,7 +1207,8 @@ def _boletin_trend(hid: str, days: int) -> Optional[float]:
 
 MONITOR_BATCH = 6      # embalses por llamada a GEE (memoria)
 MONITOR_SCALE = 30     # m por píxel en el resumen general (20 m es el nativo)
-LOW_FILL = 60.0        # lámina por debajo del 60 % de la habitual = embalse tocado
+LOW_FILL = 60.0        # por debajo del 60 % (de la capacidad o de la superficie máxima) = embalse bajo
+MIN_OBS_FRAC = 0.5     # hace falta ver despejada al menos la mitad de la superficie máxima
 
 
 def _combined(level: str, fill_pct: Optional[float]) -> bool:
@@ -1222,7 +1223,7 @@ def _with_boletin(row: dict, bol: dict, days: int = 30) -> dict:
     nivel = b["pct"] if b else row.get("fill_pct")
     row["nivel_pct"] = nivel
     row["nivel_fuente"] = "boletin" if b else ("satelite" if row.get("fill_pct") is not None else None)
-    # tendencia del nivel: puntos de capacidad (boletín) o % de lámina (satélite)
+    # tendencia del nivel, en puntos: de capacidad (boletín) o de superficie máxima (satélite)
     row["nivel_trend"] = _boletin_trend(row["id"], days) if b else row.get("trend_pct")
     row["combined"] = _combined(row["level"], nivel)
     return row
@@ -1276,8 +1277,8 @@ def _do_monitor(req: MonitorReq, user: Optional[str], prog):
         for rid, label, _g in items:
             rng = _mock_rng("monitor", rid, start.isoformat())
             ndci = round(rng.uniform(-0.05, 0.45), 3)
-            fill = round(rng.uniform(25, 105), 1)
-            trend = round(rng.uniform(-18, 8), 1)
+            fill = round(rng.uniform(25, 100), 1)
+            trend = round(rng.uniform(-12, 6), 1)
             rows.append({"id": rid, "label": label, "ndci_mean": round(ndci - rng.uniform(0.02, 0.12), 3),
                          "ndci_p90": ndci, "pci_p90": round(rng.uniform(0.9, 2.1), 2),
                          "date": (end - timedelta(days=rng.randint(1, max(2, req.days // 2)))).isoformat(),
@@ -1319,10 +1320,11 @@ def _do_monitor(req: MonitorReq, user: Optional[str], prog):
         ts = ee.Image.constant(ee.Number(im.get("system:time_start"))).divide(1e6).toFloat().rename("ts")
         return ee.Image.cat(ndci, pci, ts).updateMask(m)
 
-    def wmask(img):
-        """1 donde se vio agua despejada ese día (para el área de lámina de la ventana)."""
-        clear, water, _b4, _b5, _im = bands(img)
-        return clear.And(water).selfMask().rename("w")
+    def wobs(img):
+        """Agua (1) / no agua (0) en los píxeles despejados de ese día, con su fecha."""
+        clear, water, _b4, _b5, im = bands(img)
+        ts = ee.Image.constant(ee.Number(im.get("system:time_start"))).divide(1e6).toFloat().rename("ts")
+        return ee.Image.cat(water.rename("w").toFloat(), ts).updateMask(clear)
 
     def window(a, b):
         return (ee.ImageCollection(S2).filterBounds(fc).filterDate(str(a), str(b))
@@ -1332,10 +1334,15 @@ def _do_monitor(req: MonitorReq, user: Optional[str], prog):
     latest = col.map(prep).qualityMosaic("ts")       # píxel despejado más reciente de la ventana
     latest_prev = (col_prev.map(prep).qualityMosaic("ts").select(["ndci", "pci"])
                    .rename(["ndci_ant", "pci_ant"]))
-    w_now = col.map(wmask).max().rename("wnow").selfMask()      # agua vista en cualquier día: menos sesgo por nubes
-    w_prev = col_prev.map(wmask).max().rename("wprev").selfMask()
-    # lámina habitual de referencia: JRC Global Surface Water, agua presente ≥ 50 % del tiempo (1984–2021)
-    ref = ee.Image("JRC/GSW1_4/GlobalSurfaceWater").select("occurrence").gte(50).rename("ref").selfMask()
+    # Superficie de referencia: la máxima que ha ocupado el agua (JRC Global Surface Water,
+    # 1984–2021), erosionada igual que el agua del día para no contar el borde.
+    ref = (ee.Image("JRC/GSW1_4/GlobalSurfaceWater").select("max_extent").eq(1)
+           .focal_min(radius=SHORE_ERODE_M, units="meters").selfMask().rename("ref"))
+    # Para cada píxel de esa superficie, su observación despejada más reciente de la ventana
+    # (1 = agua, 0 = seco). La media sobre los píxeles observados es la fracción con agua, y
+    # los nublados no cuentan ni a favor ni en contra.
+    w_now = col.map(wobs).qualityMosaic("ts").select("w").updateMask(ref).rename("wnow")
+    w_prev = col_prev.map(wobs).qualityMosaic("ts").select("w").updateMask(ref).rename("wprev")
 
     comp = ee.Image.cat(latest, latest_prev, w_now, w_prev, ref, ee.Image(1).rename("tot"))
     red = (ee.Reducer.mean().combine(ee.Reducer.percentile([90]), sharedInputs=True)
@@ -1355,20 +1362,24 @@ def _do_monitor(req: MonitorReq, user: Optional[str], prog):
         p = f["properties"]
         rid = p.get("rid")
         n_ok, n_tot = p.get("ndci_count") or 0, p.get("tot_count") or 0
-        n_now, n_prev, n_ref = p.get("wnow_count") or 0, p.get("wprev_count") or 0, p.get("ref_count") or 0
+        n_ref = p.get("ref_count") or 0
+        n_now, n_prev = p.get("wnow_count") or 0, p.get("wprev_count") or 0   # píxeles observados
+        f_now, f_prev = p.get("wnow_mean"), p.get("wprev_mean")               # fracción con agua
+        ok_now = n_ref >= 8 and n_now >= MIN_OBS_FRAC * n_ref and f_now is not None
+        ok_prev = n_ref >= 8 and n_prev >= MIN_OBS_FRAC * n_ref and f_prev is not None
         ndci90 = p.get("ndci_p90")
         ts = p.get("ts_p90") or p.get("ts_mean")
         day = datetime.utcfromtimestamp(float(ts) * 1e6 / 1000).strftime("%Y-%m-%d") if ts else None
         cov = round(100 * n_ok / n_tot, 1) if n_tot else 0.0
         enough = n_ok >= 8 and cov >= 10
-        fill = round(min(150.0, 100 * n_now / n_ref), 1) if n_ref >= 8 and n_now else None
+        fill = round(100 * float(f_now), 1) if ok_now else None
         ant90, n_ant = p.get("ndci_ant_p90"), p.get("ndci_ant_count") or 0
         ndci_trend = (round(float(ndci90) - float(ant90), 3)
                       if enough and ndci90 is not None and ant90 is not None and n_ant >= 8 else None)
         pci90, pci_ant = p.get("pci_p90"), p.get("pci_ant_p90")
         pci_trend = (round(float(pci90) - float(pci_ant), 2)
                      if enough and pci90 is not None and pci_ant is not None and n_ant >= 8 else None)
-        trend = round(100 * (n_now - n_prev) / n_prev, 1) if n_prev >= 8 and n_now else None
+        trend = round(100 * (float(f_now) - float(f_prev)), 1) if ok_now and ok_prev else None   # puntos
         lvl = _level(ndci90 if enough else None)
         rows.append({
             "id": rid, "label": labels.get(rid, rid),
@@ -1377,7 +1388,7 @@ def _do_monitor(req: MonitorReq, user: Optional[str], prog):
             "pci_p90": round(p["pci_p90"], 2) if enough and p.get("pci_p90") is not None else None,
             "date": day if enough else None, "coverage": cov, "level": lvl,
             "cyano": bool(enough and (p.get("pci_p90") or 0) >= PCI_SUSPECT),
-            "water_ha": round(n_now * PX_HA, 1) if n_now else None,
+            "water_ha": round(float(f_now) * n_ref * PX_HA, 1) if ok_now else None,
             "fill_pct": fill, "trend_pct": trend, "ndci_trend": ndci_trend, "pci_trend": pci_trend,
             "combined": _combined(lvl, fill),
         })
