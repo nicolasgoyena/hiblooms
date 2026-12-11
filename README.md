@@ -24,9 +24,12 @@ límites), no en el código: recalibrar un modelo no exige tocar Python.
 | Índice | Estado | Embalse |
 |---|---|---|
 | `Chla_Val_cal` — clorofila-a | Validado (sonda CHE, 2018–2024, validación dejando fuera un año) | El Val |
-| `PC_Bellus_cal`, `Chla_Bellus_cal`, `SDD_Bellus_UV`, `TSM_Bellus_UV` | Modelos de la Universitat de València | Bellús |
-| `PC_Val_cal`, `UV_PC_Gral_cal`, `PCI_B5/B4` | Experimentales (Sentinel-2 no estima bien la ficocianina) | — |
-| `NDCI_ind`, `MCI` | Índices espectrales | Cualquiera |
+| `PC_Bellus_cal`, `UV_PC_Bellus_cal`, `Chla_Bellus_cal`, `SDD_Bellus_UV`, `TSM_Bellus_UV` | Modelos de la Universitat de València | Bellús |
+| `NDCI_ind`, `MCI`, `PCI_B5/B4` (índice de biomasa) | Índices espectrales | Cualquiera |
+
+`PC_Val_cal` (ficocianina de El Val por satélite) se retiró de la web en diciembre de 2026: validada con la
+sonda 2024–2026 dejando fuera un año, ningún índice de Sentinel-2 estima la ficocianina en El Val (la relación
+de 2024 no se repitió en 2025 ni en 2026). Sigue en `hiblooms_core.py` solo para reproducir el TFM.
 
 Los análisis que justifican estas decisiones están en `analisis/` (ver más abajo).
 

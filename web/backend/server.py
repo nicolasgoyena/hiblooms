@@ -52,16 +52,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 # ── Catálogo de índices ──────────────────────────────────────────────────────
 INDICES = [
-    {"id": "PC_Val_cal", "label": "Ficocianina · El Val (experimental)", "unit": "µg/L", "min": 0, "max": 100, "group": "Experimentales", "reservoir": "VAL"},
     {"id": "Chla_Val_cal", "label": "Clorofila-a · El Val", "unit": "µg/L", "min": 0, "max": 60, "group": "Calibrados", "reservoir": "VAL"},
     # Modelos de la Universitat de València calibrados en Bellús (Delegido et al.).
     # Solo se ofrecen con Bellús seleccionado: fuera de ese embalse no están validados.
+    # La ficocianina por satélite solo se ofrece aquí: en El Val, con tres años de sonda,
+    # ningún índice de Sentinel-2 la estima (ver analisis/ y el laboratorio de Modelos).
     {"id": "PC_Bellus_cal", "label": "Ficocianina · Bellús (UV)", "unit": "µg/L", "min": 0, "max": 800, "group": "Modelos UV · Bellús", "reservoir": "BELLUS"},
+    {"id": "UV_PC_Bellus_cal", "label": "Ficocianina B5/B4 · Bellús (UV)", "unit": "µg/L", "min": 0, "max": 100, "group": "Modelos UV · Bellús", "reservoir": "BELLUS"},
     {"id": "Chla_Bellus_cal", "label": "Clorofila-a · Bellús (UV)", "unit": "µg/L", "min": 0, "max": 80, "group": "Modelos UV · Bellús", "reservoir": "BELLUS"},
     {"id": "SDD_Bellus_UV", "label": "Transparencia, disco de Secchi · Bellús (UV)", "unit": "m", "min": 0, "max": 6, "group": "Modelos UV · Bellús", "reservoir": "BELLUS"},
     {"id": "TSM_Bellus_UV", "label": "Sólidos en suspensión · Bellús (UV)", "unit": "mg/L", "min": 0, "max": 40, "group": "Modelos UV · Bellús", "reservoir": "BELLUS"},
-    {"id": "UV_PC_Gral_cal", "label": "Ficocianina general (UV, experimental)", "unit": "µg/L", "min": 0, "max": 100, "group": "Experimentales"},
-    {"id": "PCI_B5/B4", "label": "PCI (B5/B4, experimental)", "unit": "", "min": 0.5, "max": 3, "group": "Experimentales"},
+    {"id": "PCI_B5/B4", "label": "PCI (B5/B4), índice de biomasa", "unit": "", "min": 0.5, "max": 3, "group": "Espectrales"},
     {"id": "NDCI_ind", "label": "NDCI", "unit": "", "min": -0.2, "max": 0.5, "group": "Espectrales"},
     {"id": "MCI", "label": "MCI", "unit": "", "min": -0.05, "max": 0.2, "group": "Espectrales"},
 ]

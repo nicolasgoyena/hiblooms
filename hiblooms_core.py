@@ -17,7 +17,7 @@ Resumen:
 - obtención y carga de embalses desde shapefile -> ee.Geometry.
 - cálculo de nubosidad/cobertura (S2 SR HARMONIZED).
 - construcción de índices (MCI, NDCI_ind, PCI_B5/B4, PC_Val_cal, Chla_Val_cal,
-  PC_Bellus_cal, Chla_Bellus_cal, UV_PC_Gral_cal).
+  PC_Bellus_cal, Chla_Bellus_cal, UV_PC_Bellus_cal).
 - medias diarias del embalse (solo píxeles de agua SCL==6; en 2018 también SCL==2).
 - valores medios en puntos de interés (buffer 30 m).
 - distribución de área por clases (bins).
@@ -385,6 +385,8 @@ def _build_indices_image(
         "MCI": lambda: b5.subtract(b4).subtract((b6.subtract(b4).multiply(705 - 665).divide(740 - 665))).updateMask(cloud_mask).rename("MCI"),
         "PCI_B5/B4": lambda: b5.divide(b4).updateMask(cloud_mask).rename("PCI_B5/B4"),
         "NDCI_ind": lambda: b5.subtract(b4).divide(b5.add(b4)).updateMask(cloud_mask).rename("NDCI_ind"),
+        # Retirado de la web (no se sostiene al validar con 2025–2026); se conserva para
+        # reproducir el TFM y los scripts de analisis/.
         "PC_Val_cal": lambda: (
             ee.Image(100)
             .divide(
@@ -440,14 +442,15 @@ def _build_indices_image(
             .updateMask(cloud_mask)
             .rename("TSM_Bellus_UV")
         ),
-        "UV_PC_Gral_cal": lambda: (
+        # Ficocianina UV con el cociente B5/B4 (antes UV_PC_Gral_cal): solo para Bellús
+        "UV_PC_Bellus_cal": lambda: (
             ee.Image(24.665)
             .multiply(
                 b5.divide(b4).pow(3.4607)
             )
             .max(0)
             .updateMask(cloud_mask)
-            .rename("UV_PC_Gral_cal")
+            .rename("UV_PC_Bellus_cal")
         ),
     }
 
