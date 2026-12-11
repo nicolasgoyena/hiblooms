@@ -11,9 +11,11 @@ caché: la ficha se actualiza sola cuando entran datos nuevos de la sonda.
 """
 from __future__ import annotations
 
+import json
 import threading
 import time
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -354,86 +356,76 @@ def _tendencia() -> dict:
     }
 
 
-# ── 4. Laboratorio de calibración de ficocianina ────────────────────────────
+# ── 4. Laboratorio de calibración de clorofila-a ────────────────────────────
+# Solo clorofila: con tres años de sonda, ningún índice de Sentinel-2 estima la
+# ficocianina en El Val (ver analisis/), así que un laboratorio de ficocianina
+# solo invitaría a fabricar ajustes que no se sostienen.
 
-def pares_pc() -> dict:
-    """Pares índice de Sentinel-2 ↔ ficocianina de la sonda, para el laboratorio de la web."""
-    return _cached("pares_pc", 6 * 3600, _pares_pc)
+CHLA_JSON = Path(__file__).resolve().parents[2] / "data" / "modelos" / "chla_val.json"
 
 
-def _pares_pc() -> dict:
-    if pdb.is_mock():
-        rng = np.random.default_rng(3)
-        t = pd.date_range(pd.Timestamp.now().normalize() - pd.Timedelta(days=900), periods=120, freq="7D")
-        doy = t.dayofyear.values
-        pc = np.exp(1.1 * np.cos(2 * np.pi * (doy - 250) / 365.25) + rng.normal(0, .5, len(t)))
-        d = pd.DataFrame({"date": t, "pci": 1.1 + rng.normal(0, .12, len(t)),
-                          "tbda": rng.normal(1, .2, len(t)), "ci": rng.normal(0, .05, len(t)), "pc": pc})
-    else:
-        d = pdb.q(f"""
-          SELECT c.date::date AS date,
-                 COALESCE(c.pci, i.pci) AS pci, NULL::double precision AS tbda, NULL::double precision AS ci,
-                 c.phycocyanin AS pc
-          FROM timeseries.calibration_pairs c
-          LEFT JOIN timeseries.indices_sentinel i ON i.date = c.date AND i.reservoir_id = c.reservoir_id
-          WHERE c.reservoir_id = {RES_ID} AND c.phycocyanin IS NOT NULL
-          ORDER BY 1""")
-        if d is None:
-            d = pd.DataFrame(columns=["date", "pci", "tbda", "ci", "pc"])
-    d = d[d["pc"] > 0].copy()
+def pares_chla() -> dict:
+    """Pares NDCI de Sentinel-2 ↔ clorofila-a de la sonda, para el laboratorio de la web."""
+    return _cached("pares_chla", 6 * 3600, _pares_chla)
+
+
+def _pares_chla() -> dict:
+    m = json.loads(CHLA_JSON.read_text(encoding="utf-8"))
+    d = pd.DataFrame(m.get("pairs") or [], columns=["date", "obs", "ndci"])
+    d = d.dropna(subset=["date", "obs", "ndci"])
+    d = d[d["obs"] > 0]
+    # A veces hay dos imágenes el mismo día (dos teselas): un par por fecha
+    d = d.groupby("date", as_index=False)[["obs", "ndci"]].mean()
     d["date"] = pd.to_datetime(d["date"])
-    # NDCI es el PCI en otra escala: NDCI = (PCI - 1) / (PCI + 1)
-    d["ndci"] = (d["pci"] - 1) / (d["pci"] + 1)
-    filas = []
-    for r in d.to_dict("records"):
-        fila = {"date": r["date"].strftime("%Y-%m-%d"), "doy": int(r["date"].dayofyear),
-                "year": int(r["date"].year), "pc": round(float(r["pc"]), 3)}
-        for k in ("pci", "ndci", "tbda", "ci"):
-            v = r.get(k)
-            fila[k] = None if v is None or not np.isfinite(v) else round(float(v), 5)
-        filas.append(fila)
-    indices = [{"key": "pci", "name": "PCI (B5/B4)"}, {"key": "ndci", "name": "NDCI"},
-               {"key": "tbda", "name": "TBDA (tres bandas)"}, {"key": "ci", "name": "CI"}]
-    # Solo los índices que tienen datos (la base guarda hoy solo el PCI)
-    indices = [i for i in indices if any(f[i["key"]] is not None for f in filas)]
-    return {"reservoir_label": "El Val", "station": "SAICA 945 · CHE", "indices": indices, "rows": filas}
+    # PCI = B5/B4, el mismo cociente en otra escala: PCI = (1 + NDCI) / (1 − NDCI)
+    d["pci"] = (1 + d["ndci"]) / (1 - d["ndci"])
+    filas = [{"date": r["date"].strftime("%Y-%m-%d"), "doy": int(r["date"].dayofyear),
+              "year": int(r["date"].year), "obs": round(float(r["obs"]), 3),
+              "ndci": round(float(r["ndci"]), 5), "pci": round(float(r["pci"]), 5)}
+             for r in d.sort_values("date").to_dict("records")]
+    tr = m.get("training") or {}
+    return {"reservoir_label": "El Val", "variable": "Clorofila-a",
+            "station": "Aquadam · CHE", "ground_truth": tr.get("ground_truth", ""),
+            "matching": tr.get("matching", ""), "n_pairs_model": tr.get("pairs"),
+            "indices": [{"key": "ndci", "name": "NDCI"}, {"key": "pci", "name": "PCI (B5/B4)"}],
+            "rows": filas}
 
 
 def _ficha_lab() -> dict:
-    p = pares_pc()
+    p = pares_chla()
     r = p["rows"]
     años = sorted({x["year"] for x in r})
     return {
-        "id": "lab_pc_val", "kind": "lab", "index_id": "", "reservoir": "VAL", "reservoir_label": "El Val",
-        "variable": "Laboratorio: ficocianina y Sentinel-2", "unit": "µg/L", "status": "laboratorio",
+        "id": "lab_chla_val", "kind": "lab", "index_id": "", "reservoir": "VAL", "reservoir_label": "El Val",
+        "variable": "Laboratorio: clorofila-a y Sentinel-2", "unit": "µg/L", "status": "laboratorio",
         "version": pd.Timestamp.now().strftime("%Y-%m"),
-        "description": "Espacio para probar por tu cuenta si algún índice de Sentinel-2 sirve para estimar la ficocianina en El Val. Cambia el índice, la forma del ajuste y los años, y compara el R² del ajuste con el R² validado dejando fuera un año.",
-        "formula": "PC = f(índice) · la forma la eliges tú",
-        "index_formula": "PCI = B5/B4 · NDCI = (B5 − B4)/(B5 + B4) = (PCI − 1)/(PCI + 1) · TBDA y CI, índices de tres bandas",
+        "description": "Espacio para comprobar por tu cuenta cómo sigue Sentinel-2 la clorofila-a en El Val. Cambia el índice, la forma del ajuste y los años, y compara el R² del ajuste con el R² validado dejando fuera un año. Son los mismos pares con los que se ajustó el modelo de clorofila-a del visor.",
+        "formula": "Chl = f(índice) · la forma la eliges tú",
+        "index_formula": "NDCI = (B5 − B4)/(B5 + B4) · PCI = B5/B4 = (1 + NDCI)/(1 − NDCI): el mismo cociente en otra escala",
         "training": {"pairs": len(r), "period": f"{años[0]}–{años[-1]}" if años else "—",
-                     "ground_truth": "Sonda SAICA 945 de la CHE (ficocianina a las 11:00, misma fecha que la imagen)",
-                     "matching": "Un par por fecha con imagen despejada de Sentinel-2 y dato de sonda"},
+                     "ground_truth": p["ground_truth"],
+                     "matching": p["matching"] + " · un par por fecha (media si hay dos imágenes el mismo día)"},
         "validation": {
             "method": "El laboratorio calcula a la vez el R² del ajuste (con todos los datos) y el R² validado (ajustando sin un año y comprobando en ese año). Si el segundo baja al complicar el modelo, es sobreajuste.",
             "metrics": [], "compared": "",
         },
         "limits": [
-            "No es un modelo publicado: es una herramienta para explorar.",
-            "Sentinel-2 no tiene banda en 620 nm, donde absorbe la ficocianina; estos índices miden biomasa.",
+            "No es un modelo publicado: es una herramienta para explorar. El modelo del visor es el de la ficha de clorofila-a.",
+            "La sonda Aquadam dejó de medir clorofila en 2024: los pares no se actualizan.",
             "Un R² de ajuste alto no significa nada si el validado no lo acompaña.",
         ],
         "pairs": [],
         "en": {
-            "variable": "Lab: phycocyanin and Sentinel-2",
-            "description": "A sandbox to test for yourself whether any Sentinel-2 index can estimate phycocyanin at El Val. Change the index, the form of the fit and the years, and compare the fit R² with the R² validated leaving one year out.",
-            "formula": "PC = f(index) · you choose the form",
-            "index_formula": "PCI = B5/B4 · NDCI = (B5 − B4)/(B5 + B4) = (PCI − 1)/(PCI + 1) · TBDA and CI, three-band indices",
-            "training": {"ground_truth": "CHE SAICA 945 probe (phycocyanin at 11:00, same date as the image)",
-                         "matching": "One pair per date with a clear Sentinel-2 image and a probe reading"},
+            "variable": "Lab: chlorophyll-a and Sentinel-2",
+            "description": "A sandbox to check for yourself how well Sentinel-2 tracks chlorophyll-a at El Val. Change the index, the form of the fit and the years, and compare the fit R² with the R² validated leaving one year out. These are the same pairs used to fit the viewer's chlorophyll-a model.",
+            "formula": "Chl = f(index) · you choose the form",
+            "index_formula": "NDCI = (B5 − B4)/(B5 + B4) · PCI = B5/B4 = (1 + NDCI)/(1 − NDCI): the same ratio on another scale",
+            "training": {"ground_truth": "CHE Aquadam profiling probe (chlorophyll, 0–3 m mean)",
+                         "matching": "Sentinel-2 L1C image and probe within ±3 h · 5×5-pixel mean around the buoy · water only, no clouds within 300 m · one pair per date (mean if two images on the same day)"},
             "validation": {"method": "The lab computes both the fit R² (with all the data) and the validated R² (fitting without one year and testing on that year). If the latter drops as the model gets more complex, it is overfitting."},
             "limits": [
-                "Not a published model: it is a tool to explore.",
-                "Sentinel-2 has no band at 620 nm, where phycocyanin absorbs; these indices measure biomass.",
+                "Not a published model: it is a tool to explore. The viewer's model is the one in the chlorophyll-a card.",
+                "The Aquadam probe stopped measuring chlorophyll in 2024: the pairs are not updated.",
                 "A high fit R² means nothing if the validated R² does not follow.",
             ],
         },

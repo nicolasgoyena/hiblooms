@@ -62,9 +62,9 @@ export type ModelCard = { id: string; index_id: string; reservoir: string; reser
   history?: { date: string; value: number }[]; forecast?: TrendPoint[]
   /** Textos en inglés de la ficha; se superponen cuando la web está en inglés. */
   en?: Record<string, any> }
-export type LabRow = { date: string; doy: number; year: number; pc: number
-  pci: number | null; ndci: number | null; tbda: number | null; ci: number | null }
-export type LabPairs = { reservoir_label: string; station: string
+export type LabRow = { date: string; doy: number; year: number; obs: number
+  ndci: number | null; pci: number | null }
+export type LabPairs = { reservoir_label: string; variable: string; station: string
   indices: { key: string; name: string }[]; rows: LabRow[] }
 export type RiskToday = { doy: number; p: number; level: 'bajo' | 'medio' | 'alto' }
 export type TrendPoint = { h: number; date: string; value: number; lo: number; hi: number }
@@ -177,7 +177,7 @@ export const api = {
     req<SensorSeries>(`/api/db/sensors/${id}?variable=${variable}&layer=${layer}`),
   models: () => req<{ models: ModelCard[] }>('/api/models'),
   elvalLive: () => req<ElValLive>('/api/db/elval/live'),
-  labPairs: () => req<LabPairs>('/api/db/lab/pc'),
+  labPairs: () => req<LabPairs>('/api/lab/chla'),
   dbExportUrl: (parameter?: string, wb?: string) => {
     const q = new URLSearchParams()
     if (parameter) q.set('parameter', parameter)
