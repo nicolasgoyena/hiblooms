@@ -684,10 +684,10 @@ const EN: Record<string, string> = {
   // Modelos y calibraciones
   'Todos los modelos se han entrenado y validado con datos de las sondas de la Confederación Hidrográfica del Ebro en el embalse de El Val (el periodo exacto de cada uno aparece en su ficha):':
     'All models have been trained and validated with data from the Ebro River Basin Authority probes at El Val reservoir (the exact period of each one is shown on its card):',
-  'Ficocianina (riesgo estacional, tendencia y laboratorio): sonda SAICA. El riesgo estacional es un modelo de aprendizaje automático (regresión logística); la tendencia combina el último dato con la evolución típica de cada época del año.':
-    'Phycocyanin (seasonal risk, trend and lab): SAICA probe. Seasonal risk is a machine learning model (logistic regression); the trend combines the latest reading with the typical evolution at each time of year.',
-  'Clorofila-a: sonda de perfiles Aquadam, con datos de 2018 a 2024. Se compararon varios modelos de ML, pero el más robusto fue una fórmula sencilla con el índice NDCI de Sentinel-2.':
-    'Chlorophyll-a: Aquadam profiling probe, with data from 2018 to 2024. Several ML models were compared, but the most robust was a simple formula with the Sentinel-2 NDCI index.',
+  'Ficocianina (riesgo estacional y tendencia): sonda SAICA. El riesgo estacional es un modelo de aprendizaje automático (regresión logística); la tendencia combina el último dato con la evolución típica de cada época del año. La ficocianina no se estima con satélite: con tres años de sonda, ningún índice de Sentinel-2 la sigue.':
+    'Phycocyanin (seasonal risk and trend): SAICA probe. The seasonal risk is a machine-learning model (logistic regression); the trend combines the latest reading with the typical evolution for each time of year. Phycocyanin is not estimated from satellite: with three years of probe data, no Sentinel-2 index tracks it.',
+  'Clorofila-a (modelo y laboratorio): sonda de perfiles Aquadam, con datos de 2018 a 2024. Se compararon varios modelos de ML, pero el más robusto fue una fórmula sencilla con el índice NDCI de Sentinel-2.':
+    'Chlorophyll-a (model and lab): Aquadam profiling probe, with data from 2018 to 2024. Several ML models were compared, but the most robust was a simple formula with the Sentinel-2 NDCI index.',
   'en estudio': 'under study',
   'Teledetección y modelización satelital, análisis de datos y herramienta digital': 'Remote sensing and satellite modelling, data analysis and digital tool',
   'La ficha «Predicción de ficocianina con redes LSTM» resume el TFM de Manuel Ruiz Galilea sobre la misma sonda SAICA; todavía no se ejecuta en la plataforma.':
@@ -701,6 +701,11 @@ const EN: Record<string, string> = {
   'Leer el TFM en DADUN': 'Read the thesis in DADUN',
   'experimental': 'experimental',
   'laboratorio': 'lab',
+  'Son los pares del modelo de clorofila-a de El Val (sonda Aquadam de la CHE, 2018–2024). Nada de lo que pruebes aquí modifica el visor: es un banco de pruebas.': 'These are the pairs of the El Val chlorophyll-a model (CHE Aquadam probe, 2018–2024). Nothing you try here changes the viewer: it is a sandbox.',
+  'Ojo: el ajuste parece razonable, pero al validarlo en un año que el modelo no ha visto se cae. Eso es sobreajuste.': 'Careful: the fit looks reasonable, but it falls apart when validated on a year the model has not seen. That is overfitting.',
+  'Con estos filtros el índice apenas encuentra relación con la clorofila-a. Prueba con más años o con el logaritmo.': 'With these filters the index barely relates to chlorophyll-a. Try more years or the logarithm.',
+  'Correlación de rangos entre el índice y la clorofila-a.': 'Rank correlation between the index and chlorophyll-a.',
+  'Clorofila-a frente al índice': 'Chlorophyll-a against the index',
   'medio': 'medium',
   'Hoy': 'Today',
   'hoy': 'today',
@@ -723,8 +728,6 @@ const EN: Record<string, string> = {
     'Blue: daily mean phycocyanin from the probe. Orange: expected value; the band is the range where 80 % of cases fell in previous years.',
   'Se calcula con los datos de la sonda y se actualiza solo cuando llegan datos nuevos. El valor de hoy aparece en la pestaña Monitor, junto a El Val.':
     'Computed from the probe data and updated automatically when new data arrive. Today\'s value appears in the Current status tab, next to El Val.',
-  'Los pares salen de la base del proyecto y se actualizan con ella. Nada de lo que pruebes aquí modifica el visor: es un banco de pruebas.':
-    'The pairs come from the project database and update with it. Nothing you try here changes the viewer: it is a test bench.',
   'No se han podido cargar los pares de calibración.': 'The calibration pairs could not be loaded.',
   'Cargando pares imagen–sonda…': 'Loading image–probe pairs…',
   'Con estos filtros quedan muy pocos pares para ajustar nada.': 'Too few pairs are left with these filters to fit anything.',
@@ -732,10 +735,6 @@ const EN: Record<string, string> = {
     'With a single year there is no validation: to test the model it has to be fitted without one year and tested on that year. Turn on at least two years and compare the fit R² with the validated one.',
   'El modelo aguanta la validación con estos filtros. Antes de creértelo, comprueba que no dependa de un solo año ni de unos pocos puntos extremos.':
     'The model holds up in validation with these filters. Before trusting it, check that it does not depend on a single year or a few extreme points.',
-  'Ojo: el ajuste parece razonable, pero al validarlo en un año que el modelo no ha visto se cae. Eso es sobreajuste: el índice no lleva información de ficocianina.':
-    'Careful: the fit looks reasonable, but it collapses when validated on a year the model has not seen. That is overfitting: the index carries no phycocyanin information.',
-  'Ni siquiera el ajuste encuentra relación. Es lo esperable: Sentinel-2 no tiene banda en 620 nm, donde absorbe la ficocianina.':
-    'Not even the fit finds a relationship. That is expected: Sentinel-2 has no band at 620 nm, where phycocyanin absorbs.',
   'Ajustada con los puntos visibles ahora mismo; cambia con cada filtro.': 'Fitted with the points visible right now; it changes with every filter.',
   'Con todos los datos a la vez. Siempre mejora al complicar el modelo.': 'With all the data at once. It always improves as the model gets more complex.',
   'R² del ajuste': 'Fit R²',
@@ -743,16 +742,11 @@ const EN: Record<string, string> = {
   'R² validado': 'Validated R²',
   'Lo que consigue un modelo que solo sabe la época del año, con la misma validación.': 'What a model that only knows the time of year achieves, with the same validation.',
   'solo estacionalidad': 'seasonality only',
-  'Correlación de rangos entre el índice y la ficocianina.': 'Rank correlation between the index and phycocyanin.',
   'correlación (Spearman)': 'correlation (Spearman)',
   'Capacidad de señalar los días por encima del percentil 90 (0,5 = azar).': 'Ability to flag days above the 90th percentile (0.5 = chance).',
   'AUC de picos': 'Peak AUC',
-  'restaurar puntos': 'restore points',
-  'Ficocianina frente al índice': 'Phycocyanin vs. index',
-  'pincha para excluirlo': 'click to exclude it',
   'Ver los 8 valores más altos (con su fecha)': 'Show the 8 highest values (with their date)',
   'índice': 'index',
-  'excluir': 'exclude',
   'En el tiempo: sonda y estimación validada': 'Over time: probe and validated estimate',
   'Sin estimación validada: hace falta más de un año activado.': 'No validated estimate: more than one year must be turned on.',
   '{n} pares de {a} · umbral de pico (percentil 90): {p} µg/L · datos de la sonda {s}.': '{n} pairs from {a} · peak threshold (90th percentile): {p} µg/L · probe data {s}.',
@@ -762,7 +756,6 @@ const EN: Record<string, string> = {
   'sin transformar': 'untransformed',
   'logaritmo': 'logarithm',
   'solo mayo–octubre': 'May–October only',
-  'quitar el 1 % más alto': 'drop the top 1 %',
   // Monitor / sonda
   'Cargando la sonda de El Val…': 'Loading the El Val probe…',
   'El Val · sonda en tiempo real': 'El Val · real-time probe',

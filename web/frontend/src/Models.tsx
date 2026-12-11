@@ -36,9 +36,9 @@ function ModelContext() {
     <div className="model-ctx">
       <p>{t('Todos los modelos se han entrenado y validado con datos de las sondas de la Confederación Hidrográfica del Ebro en el embalse de El Val (el periodo exacto de cada uno aparece en su ficha):')}</p>
       <ul>
-        <li>{t('Ficocianina (riesgo estacional, tendencia y laboratorio): sonda SAICA. El riesgo estacional es un modelo de aprendizaje automático (regresión logística); la tendencia combina el último dato con la evolución típica de cada época del año.')}</li>
+        <li>{t('Ficocianina (riesgo estacional y tendencia): sonda SAICA. El riesgo estacional es un modelo de aprendizaje automático (regresión logística); la tendencia combina el último dato con la evolución típica de cada época del año. La ficocianina no se estima con satélite: con tres años de sonda, ningún índice de Sentinel-2 la sigue.')}</li>
         <li>{t('La ficha «Predicción de ficocianina con redes LSTM» resume el TFM de Manuel Ruiz Galilea sobre la misma sonda SAICA; todavía no se ejecuta en la plataforma.')}</li>
-        <li>{t('Clorofila-a: sonda de perfiles Aquadam, con datos de 2018 a 2024. Se compararon varios modelos de ML, pero el más robusto fue una fórmula sencilla con el índice NDCI de Sentinel-2.')}</li>
+        <li>{t('Clorofila-a (modelo y laboratorio): sonda de perfiles Aquadam, con datos de 2018 a 2024. Se compararon varios modelos de ML, pero el más robusto fue una fórmula sencilla con el índice NDCI de Sentinel-2.')}</li>
       </ul>
     </div>
   )
@@ -105,7 +105,7 @@ export function ModelCardView({ m: raw, onOpen, onClose }: { m: ModelCard; onOpe
 
       <div className="model-grid">
         <div>
-          {m.kind === 'reference' ? <ReferenceResults m={m} /> : m.kind === 'lab' ? <LabPC /> : m.kind === 'seasonal' ? <SeasonalChart m={m} /> : m.kind === 'trend' ? <TrendChart m={m} /> : pts.length > 0 ? (
+          {m.kind === 'reference' ? <ReferenceResults m={m} /> : m.kind === 'lab' ? <LabChla /> : m.kind === 'seasonal' ? <SeasonalChart m={m} /> : m.kind === 'trend' ? <TrendChart m={m} /> : pts.length > 0 ? (
             <>
               <ResponsiveContainer width="100%" height={300}>
                 <ScatterChart margin={{ top: 8, right: 12, bottom: 18, left: 0 }}>
@@ -146,7 +146,7 @@ export function ModelCardView({ m: raw, onOpen, onClose }: { m: ModelCard; onOpe
         <div className="model-info">
           <h4>{t('Datos de calibración')}</h4>
           <ul>
-            <li><b>{m.training.pairs}</b> {m.kind && m.kind !== 'satellite' ? t('días de sonda') : t('pares imagen–sonda')} · {m.training.period}</li>
+            <li><b>{m.training.pairs}</b> {m.kind && m.kind !== 'satellite' && m.kind !== 'lab' ? t('días de sonda') : t('pares imagen–sonda')} · {m.training.period}</li>
             <li>{t(m.training.ground_truth)}</li>
             <li className="muted">{t(m.training.matching)}</li>
           </ul>
@@ -161,7 +161,7 @@ export function ModelCardView({ m: raw, onOpen, onClose }: { m: ModelCard; onOpe
             : m.index_id
             ? <button className="primary" onClick={onOpen}><Icon name="satelite" /> {t('Ver en el visor')}</button>
             : m.kind === 'lab'
-              ? <p className="muted small">{t('Los pares salen de la base del proyecto y se actualizan con ella. Nada de lo que pruebes aquí modifica el visor: es un banco de pruebas.')}</p>
+              ? <p className="muted small">{t('Son los pares del modelo de clorofila-a de El Val (sonda Aquadam de la CHE, 2018–2024). Nada de lo que pruebes aquí modifica el visor: es un banco de pruebas.')}</p>
               : <p className="muted small">{t('Se calcula con los datos de la sonda y se actualiza solo cuando llegan datos nuevos. El valor de hoy aparece en la pestaña Monitor, junto a El Val.')}</p>}
         </div>
       </div>
@@ -308,7 +308,8 @@ function ByYear({ m }: { m: ModelCard }) {
   )
 }
 
-/* ── Laboratorio: ajustar un índice de Sentinel-2 a la ficocianina de la sonda ── */
+/* ── Laboratorio: ajustar un índice de Sentinel-2 a la clorofila-a de la sonda ──
+   Solo clorofila: con Sentinel-2 la ficocianina de El Val no se puede estimar (ver analisis/). */
 
 type Forma = 'lineal' | 'cuadratica'
 type Trans = 'ninguna' | 'log'
@@ -381,19 +382,17 @@ function ecuacion(c: number[], forma: Forma, trans: Trans, indiceNombre: string)
   const x = indiceNombre.split(' ')[0]
   let eq = `${n(c[0])} ${sg(c[1])}·${x}`
   if (forma === 'cuadratica' && c.length > 2) eq += ` ${sg(c[2])}·${x}²`
-  return trans === 'log' ? `log10(PC) = ${eq}` : `PC = ${eq}`
+  return trans === 'log' ? `log10(Chl) = ${eq}` : `Chl = ${eq}`
 }
 
-export function LabPC() {
+export function LabChla() {
   const [data, setData] = useState<LabPairs | null>(null)
   const [error, setError] = useState(false)
-  const [indice, setIndice] = useState('pci')
+  const [indice, setIndice] = useState('ndci')
   const [forma, setForma] = useState<Forma>('lineal')
-  const [trans, setTrans] = useState<Trans>('ninguna')
+  const [trans, setTrans] = useState<Trans>('log')
   const [soloVerano, setSoloVerano] = useState(false)
-  const [sinExtremos, setSinExtremos] = useState(false)
   const [fuera, setFuera] = useState<number[]>([])
-  const [quitados, setQuitados] = useState<string[]>([])   // fechas excluidas a mano
 
   useEffect(() => { api.labPairs().then(setData).catch(() => setError(true)) }, [])
 
@@ -401,17 +400,13 @@ export function LabPC() {
 
   const res = useMemo(() => {
     if (!data) return null
-    let filas = data.rows.filter(r => (r as any)[indice] != null && !fuera.includes(r.year) && !quitados.includes(r.date))
+    // Sin exclusión manual de puntos: quitar lo que molesta es la forma más fácil de fabricar un buen ajuste
+    let filas = data.rows.filter(r => (r as any)[indice] != null && !fuera.includes(r.year))
     if (soloVerano) filas = filas.filter(r => r.doy >= 121 && r.doy <= 304)     // may–oct
-    if (sinExtremos && filas.length > 10) {
-      const orden = [...filas].sort((a, b) => a.pc - b.pc)
-      const lim = orden[Math.floor(orden.length * 0.99)].pc
-      filas = filas.filter(r => r.pc < lim)
-    }
     if (filas.length < 8) return { filas, pocos: true } as any
 
     const x = filas.map(r => (r as any)[indice] as number)
-    const y = filas.map(r => (trans === 'log' ? Math.log10(r.pc) : r.pc))
+    const y = filas.map(r => (trans === 'log' ? Math.log10(r.obs) : r.obs))
     const base = (v: number) => (forma === 'cuadratica' ? [1, v, v * v] : [1, v])
     const X = x.map(base)
     const coef = ajustar(X, y)
@@ -440,10 +435,12 @@ export function LabPC() {
 
     const ok = val.map(v => Number.isFinite(v))
     const yv = y.filter((_, i) => ok[i]), pv = val.filter((_, i) => ok[i])
-    const pe = est.filter((_, i) => ok[i] && Number.isFinite(est[i]))
-    const ordenPc = [...filas].map(r => r.pc).sort((a, b) => a - b)
-    const p90 = ordenPc[Math.floor(ordenPc.length * 0.9)]
-    const alto = filas.filter((_, i) => ok[i]).map(r => r.pc >= p90)
+    // estacionalidad: mismas filas para observado y predicho
+    const okE = ok.map((o, i) => o && Number.isFinite(est[i]))
+    const ye = y.filter((_, i) => okE[i]), pe = est.filter((_, i) => okE[i])
+    const ordenObs = [...filas].map(r => r.obs).sort((a, b) => a - b)
+    const p90 = ordenObs[Math.floor(ordenObs.length * 0.9)]
+    const alto = filas.filter((_, i) => ok[i]).map(r => r.obs >= p90)
 
     const inv = (v: number) => (trans === 'log' ? 10 ** v : v)
     const lo = Math.min(...x), hi = Math.max(...x)
@@ -453,25 +450,27 @@ export function LabPC() {
     }) : []
 
     const hayVal = val.some(v => Number.isFinite(v))
+    const yMax = Math.max(...filas.map(r => r.obs)) * 1.1
     return {
+      yMax,
       pocos: false, hayVal, coef, n: filas.length, años: Array.from(new Set(filas.map(r => r.year))).sort(),
-      puntos: filas.map((r, i) => ({ x: x[i], y: r.pc, date: r.date, year: r.year })),
+      puntos: filas.map((r, i) => ({ x: x[i], y: r.obs, date: r.date, year: r.year })),
       curva,
-      serie: filas.filter((_, i) => ok[i]).map((r, i) => ({ date: r.date, obs: r.pc, pred: inv(pv[i]) })),
+      serie: filas.filter((_, i) => ok[i]).map((r, i) => ({ date: r.date, obs: r.obs, pred: inv(pv[i]) })),
       r2_ajuste: ajuste ? r2(y, ajuste) : NaN,
       r2_val: pv.length >= 8 ? r2(yv, pv) : NaN,
-      r2_est: pe.length >= 8 ? r2(yv.slice(0, pe.length), pe) : NaN,
-      rho: spearman(x, filas.map(r => r.pc)),
+      r2_est: pe.length >= 8 ? r2(ye, pe) : NaN,
+      rho: spearman(x, filas.map(r => r.obs)),
       auc: auc(alto, pv),
       p90,
     }
-  }, [data, indice, forma, trans, soloVerano, sinExtremos, fuera, quitados])
+  }, [data, indice, forma, trans, soloVerano, fuera])
 
   if (error) return <p className="muted an-empty">{t('No se han podido cargar los pares de calibración.')}</p>
   if (!data) return <p className="muted an-empty"><span className="spin" /> {t('Cargando pares imagen–sonda…')}</p>
   if (!res || res.pocos) return (
     <>
-      <LabControles {...{ data, indice, setIndice, forma, setForma, trans, setTrans, soloVerano, setSoloVerano, sinExtremos, setSinExtremos, años, fuera, setFuera }} />
+      <LabControles {...{ data, indice, setIndice, forma, setForma, trans, setTrans, soloVerano, setSoloVerano, años, fuera, setFuera }} />
       <p className="muted an-empty">{t('Con estos filtros quedan muy pocos pares para ajustar nada.')}</p>
     </>
   )
@@ -482,12 +481,12 @@ export function LabPC() {
     : buena
     ? t('El modelo aguanta la validación con estos filtros. Antes de creértelo, comprueba que no dependa de un solo año ni de unos pocos puntos extremos.')
     : res.r2_ajuste > 0.2
-      ? t('Ojo: el ajuste parece razonable, pero al validarlo en un año que el modelo no ha visto se cae. Eso es sobreajuste: el índice no lleva información de ficocianina.')
-      : t('Ni siquiera el ajuste encuentra relación. Es lo esperable: Sentinel-2 no tiene banda en 620 nm, donde absorbe la ficocianina.')
+      ? t('Ojo: el ajuste parece razonable, pero al validarlo en un año que el modelo no ha visto se cae. Eso es sobreajuste.')
+      : t('Con estos filtros el índice apenas encuentra relación con la clorofila-a. Prueba con más años o con el logaritmo.')
 
   return (
     <>
-      <LabControles {...{ data, indice, setIndice, forma, setForma, trans, setTrans, soloVerano, setSoloVerano, sinExtremos, setSinExtremos, años, fuera, setFuera }} />
+      <LabControles {...{ data, indice, setIndice, forma, setForma, trans, setTrans, soloVerano, setSoloVerano, años, fuera, setFuera }} />
 
       {res.coef && (
         <div className="lab-eq">
@@ -506,7 +505,7 @@ export function LabPC() {
         <div className="kpi" title={t('Lo que consigue un modelo que solo sabe la época del año, con la misma validación.')}>
           <b>{fmt(res.r2_est, 2)}</b><span>{t('solo estacionalidad')}</span>
         </div>
-        <div className="kpi" title={t('Correlación de rangos entre el índice y la ficocianina.')}>
+        <div className="kpi" title={t('Correlación de rangos entre el índice y la clorofila-a.')}>
           <b>{fmt(res.rho, 2)}</b><span>{t('correlación (Spearman)')}</span>
         </div>
         <div className="kpi" title={t('Capacidad de señalar los días por encima del percentil 90 (0,5 = azar).')}>
@@ -514,31 +513,28 @@ export function LabPC() {
         </div>
       </div>
 
-      {quitados.length > 0 && (
-        <button className="ghost small lab-restaurar" onClick={() => setQuitados([])}><Icon name="reset" /> {t('restaurar puntos')}</button>
-      )}
       <p className={'lab-veredicto' + (buena ? ' ok' : '')}><Icon name={buena ? 'ok' : 'aviso'} /> {veredicto}</p>
 
       <div className="lab-charts">
         <div>
-          <p className="lbl">{t('Ficocianina frente al índice')}</p>
+          <p className="lbl">{t('Clorofila-a frente al índice')}</p>
           <ResponsiveContainer width="100%" height={240}>
             <ComposedChart margin={{ top: 8, right: 12, bottom: 18, left: 0 }}>
               <CartesianGrid stroke="#E3ECEC" />
               <XAxis type="number" dataKey="x" domain={['dataMin', 'dataMax']} tick={{ fontSize: 11 }}
                 tickFormatter={(v: number) => fmt(v, 2)}
                 label={{ value: data.indices.find(i => i.key === indice)?.name, position: 'bottom', fontSize: 11, offset: 2 }} />
-              <YAxis type="number" dataKey="y" tick={{ fontSize: 11 }} width={44}
+              <YAxis type="number" dataKey="y" tick={{ fontSize: 11 }} width={44} domain={[0, res.yMax]} allowDataOverflow
+                tickFormatter={(v: number) => fmt(v, 0)}
                 label={{ value: 'µg/L', angle: -90, position: 'insideLeft', fontSize: 11 }} />
               <ZAxis range={[26, 26]} />
               <Tooltip cursor={{ strokeDasharray: '3 3' }} content={({ payload }: any) => {
                 const p = payload?.find((x: any) => x?.payload?.date)?.payload
-                return p ? <div className="tt">{p.date}<br />{t('Sonda')}: <b>{fmt(p.y, 1)}</b> µg/L · {t('índice')} {fmt(p.x, 3)}<br /><span className="muted">{t('pincha para excluirlo')}</span></div> : null
+                return p ? <div className="tt">{p.date}<br />{t('Sonda')}: <b>{fmt(p.y, 1)}</b> µg/L · {t('índice')} {fmt(p.x, 3)}</div> : null
               }} />
-              <Scatter data={res.puntos} onClick={(p: any) => p?.date && setQuitados(q => [...q, p.date])}
-                cursor="pointer" shape={(pr: any) => (
+              <Scatter data={res.puntos} shape={(pr: any) => (
                   <circle cx={pr.cx} cy={pr.cy} r={3.8} fill="#0E7C86" fillOpacity={0.55} stroke="#0C2B33" strokeWidth={0.3}>
-                    <title>{`${pr.payload.date} · ${fmt(pr.payload.y, 1)} µg/L · ${t('índice')} ${fmt(pr.payload.x, 3)}\n${t('pincha para excluirlo')}`}</title>
+                    <title>{`${pr.payload.date} · ${fmt(pr.payload.y, 1)} µg/L · ${t('índice')} ${fmt(pr.payload.x, 3)}`}</title>
                   </circle>
                 )} />
               <Line data={res.curva} dataKey="y" stroke="#A8540C" strokeWidth={2} dot={false} isAnimationActive={false} />
@@ -550,7 +546,6 @@ export function LabPC() {
               {[...res.puntos].sort((a: any, b: any) => b.y - a.y).slice(0, 8).map((p: any) => (
                 <li key={p.date}>
                   <code>{p.date}</code> · <b>{fmt(p.y, 1)}</b> µg/L · {t('índice')} {fmt(p.x, 3)}
-                  <button className="ghost small" onClick={() => setQuitados(q => [...q, p.date])}><Icon name="cerrar" size={13} /> {t('excluir')}</button>
                 </li>
               ))}
             </ul>
@@ -566,7 +561,8 @@ export function LabPC() {
               <CartesianGrid stroke="#E3ECEC" />
               <XAxis dataKey="date" tick={{ fontSize: 10 }} minTickGap={28}
                 tickFormatter={(d: string) => new Date(d + 'T12:00:00').toLocaleDateString(locale(), { month: 'short', year: '2-digit' })} />
-              <YAxis tick={{ fontSize: 11 }} width={44} label={{ value: 'µg/L', angle: -90, position: 'insideLeft', fontSize: 11 }} />
+              <YAxis tick={{ fontSize: 11 }} width={44} domain={[0, res.yMax]} allowDataOverflow tickFormatter={(v: number) => fmt(v, 0)}
+                label={{ value: 'µg/L', angle: -90, position: 'insideLeft', fontSize: 11 }} />
               <Tooltip content={({ payload }: any) => {
                 const p = payload?.[0]?.payload
                 return p ? <div className="tt">{p.date}<br />{t('Sonda')}: <b>{fmt(p.obs, 1)}</b><br />{t('Modelo')}: <b>{fmt(p.pred, 1)}</b></div> : null
@@ -589,7 +585,7 @@ export function LabPC() {
 
 function LabControles(p: any) {
   const { data, indice, setIndice, forma, setForma, trans, setTrans, soloVerano, setSoloVerano,
-    sinExtremos, setSinExtremos, años, fuera, setFuera } = p
+    años, fuera, setFuera } = p
   return (
     <div className="lab-ctrl">
       <label>{t('Índice')}
@@ -603,14 +599,13 @@ function LabControles(p: any) {
           <option value="cuadratica">{t('cuadrática')}</option>
         </select>
       </label>
-      <label>{t('Ficocianina')}
+      <label>{t('Escala')}
         <select value={trans} onChange={e => setTrans(e.target.value as Trans)}>
           <option value="ninguna">{t('sin transformar')}</option>
           <option value="log">{t('logaritmo')}</option>
         </select>
       </label>
       <label className="chk"><input type="checkbox" checked={soloVerano} onChange={e => setSoloVerano(e.target.checked)} /> {t('solo mayo–octubre')}</label>
-      <label className="chk"><input type="checkbox" checked={sinExtremos} onChange={e => setSinExtremos(e.target.checked)} /> {t('quitar el 1 % más alto')}</label>
       <span className="lab-years">{t('Años')}:
         {años.map((y: number) => (
           <button key={y} className={'tag' + (fuera.includes(y) ? '' : ' on')}

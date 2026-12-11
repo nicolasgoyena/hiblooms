@@ -1601,11 +1601,11 @@ def db_sensor_series(reservoir_id: int, variable: str = "phycocyanin", layer: st
     return _pdb(pdb.sensor_series, reservoir_id, variable, layer)
 
 
-@app.get("/api/db/lab/pc")
-def db_lab_pc():
-    """Pares índice Sentinel-2 ↔ ficocianina de la sonda (laboratorio de calibración)."""
+@app.get("/api/lab/chla")
+def lab_chla():
+    """Pares NDCI de Sentinel-2 ↔ clorofila-a de la sonda (laboratorio de calibración)."""
     import sonda_val
-    return _pdb(sonda_val.pares_pc)
+    return sonda_val.pares_chla()
 
 
 @app.get("/api/db/elval/live")
